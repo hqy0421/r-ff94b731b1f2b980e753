@@ -32,6 +32,8 @@ def make_sheet(job: Job) -> str:
     })
     _label(svg, 8, 10, fit.survey.name + " · Repair blanks", 5)
     summary = f"Spine {fit.survey.height} mm / {job.tension} tension"
+    if fit.local_tension is not None:
+        summary += f" / local {fit.local_tension.tension} tension to {fit.local_tension.end} mm"
     if job.reversible:
         summary += " / reversible interface"
     _label(svg, 8, 17, summary, 3)

@@ -81,6 +81,8 @@ class BenchWindow(ttk.Frame):
         self.lining = tk.StringVar()
         self.tension = tk.StringVar()
         self.reversible = tk.BooleanVar()
+        self.local_end = tk.StringVar()
+        self.local_tension = tk.StringVar()
         self.loss_key = tk.StringVar()
         self.start = tk.StringVar()
         self.end = tk.StringVar()
@@ -131,6 +133,21 @@ class BenchWindow(ttk.Frame):
         ttk.Checkbutton(
             options, text="Reversible interface", variable=self.reversible, command=self._policy,
         ).pack(side="left", anchor="s", pady=2)
+
+        local = ttk.LabelFrame(options, text="Head local tension", padding=(6, 2))
+        local.pack(side="left", padx=(16, 0))
+        row = ttk.Frame(local)
+        row.pack()
+        ttk.Label(row, text="Zone end mm", style="Field.TLabel").pack(side="left")
+        ttk.Entry(row, textvariable=self.local_end, width=5).pack(side="left", padx=(4, 8))
+        ttk.Label(row, text="Check", style="Field.TLabel").pack(side="left")
+        self.local_picker = ttk.Combobox(
+            row, state="readonly", textvariable=self.local_tension,
+            values=(), width=7,
+        )
+        self.local_picker.pack(side="left", padx=(4, 8))
+        ttk.Button(row, text="Apply zone", command=self._apply_local).pack(side="left", padx=(0, 4))
+        ttk.Button(row, text="Clear", command=self._clear_local).pack(side="left")
 
     def _map(self):
         self.canvas = tk.Canvas(self, height=205, background=WHITE, highlightthickness=0)
@@ -272,6 +289,7 @@ class BenchWindow(ttk.Frame):
         self.reading_picker.configure(values=[f"{r.start}–{r.end} mm" for r in survey.readings])
         self.reading_picker.current(0)
         self._load_reading()
+        self._sync_local_controls()
         self.selected_x = None
         self.notice.set("Select a trial band to inspect its layers and clearance.")
         self._refresh()
@@ -291,7 +309,46 @@ class BenchWindow(ttk.Frame):
 
     def _policy(self, event=None):
         self.job.configure(self.lining.get(), self.tension.get(), self.reversible.get())
+        self._sync_local_controls()
         self.notice.set("Assembly requirements updated.")
+        self._refresh()
+
+    def _stricter_tensions(self):
+        base = RESERVE_UM[self.tension.get()]
+        return tuple(key for key, reserve in RESERVE_UM.items() if reserve > base)
+
+    def _sync_local_controls(self):
+        options = self._stricter_tensions()
+        self.local_picker.configure(values=options)
+        zone = self.job.local_tension
+        if zone is not None and zone.tension in options:
+            self.local_end.set(str(zone.end))
+            self.local_tension.set(zone.tension)
+        else:
+            if zone is not None:
+                self.job.local_tension = None
+            self.local_end.set("")
+            self.local_tension.set(options[0] if options else "")
+
+    def _apply_local(self):
+        try:
+            end_text = self.local_end.get().strip()
+            if not end_text:
+                raise ValueError("Enter the head-zone end in millimetres.")
+            self.job.set_local_tension(int(end_text), self.local_tension.get())
+        except ValueError as error:
+            self.notice.set(f"Local zone has not changed. {error}")
+            return
+        self.notice.set(
+            f"Head 0–{self.job.local_tension.end} mm now checked at {self.job.local_tension.tension} "
+            "tension for the guards that step into it."
+        )
+        self._refresh()
+
+    def _clear_local(self):
+        self.job.set_local_tension(None, None)
+        self._sync_local_controls()
+        self.notice.set("Local head tension removed; every guard follows the bench-wide tension.")
         self._refresh()
 
     def _apply_guard(self):
@@ -321,17 +378,30 @@ class BenchWindow(ttk.Frame):
         before = min(band.before_slack for band in self.fit.bands)
         after = min(band.slack for band in self.fit.bands)
         self.result.set("Trial fits · ready to cut" if self.fit.ready else "Trial blocked")
+        zone = self.fit.local_tension
+        zone_text = (
+            f"   ·   local {zone.tension} to {zone.end} mm"
+            if zone is not None else ""
+        )
         self.detail.set(f"Minimum margin  {before:+d} → {after:+d} µm   ·   "
-                        f"{blocked} tight bands   ·   {len(self.fit.uncovered)} uncovered losses")
+                        f"{blocked} tight bands   ·   {len(self.fit.uncovered)} uncovered losses{zone_text}")
         self.export_button.state(["!disabled" if self.fit.ready else "disabled"])
         self.parts.delete(*self.parts.get_children())
         leaves = {item.key: item.leaf for item in self.fit.survey.losses}
+        weak = {key for key, _ in self.fit.stock_failures}
         for part in self.fit.parts:
             location = leaves.get(part.key, "Full spine")
             status = "  ".join(part.problems) if part.problems else "Stock and dimensions accepted"
             self.parts.insert("", "end", iid=part.key, tags=("issue" if part.problems else "ok",), values=(
                 f"{part.key} · {location}", part.material.label, f"{part.width} × {part.length} mm", status,
             ))
+        if not self.fit.ready:
+            material_keys = ", ".join(sorted(weak)) or "none"
+            room_notes = " ".join(self.fit.clearance_failures)
+            self.notice.set(
+                f"Paper too weak for the tension it meets: {material_keys}. "
+                f"Stacked with no room left: {room_notes or 'none'}"
+            )
         self._draw()
 
     def _axis(self):
@@ -375,6 +445,11 @@ class BenchWindow(ttk.Frame):
             if x(loss.end) - x(loss.start) >= 32:
                 label((x(loss.start) + x(loss.end)) / 2, 175, loss.key,
                       WHITE if loss.key in bad else INK, "center")
+        zone = self.fit.local_tension
+        if zone is not None:
+            for y in (68, 115, 163):
+                canvas.create_line(x(zone.end), y, x(zone.end), y + 24, fill=INK, width=2, dash=(5, 3))
+            label(x(zone.end), 58, f"local {zone.tension} ↓", INK, "center")
 
     def _pick_band(self, event):
         left, span = self._axis()

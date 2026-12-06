@@ -48,6 +48,25 @@ class WorkshopTests(unittest.TestCase):
             write_case(target, CaseNotes("", "", "2026-12-04", ""), self.job)
         self.assertEqual(target.read_bytes(), original)
 
+    def test_case_roundtrip_keeps_local_head_tension_and_reads_v1(self):
+        import json
+
+        self.job.set_local_tension(65, "firm")
+        target = self.path / "local.json"
+        write_case(target, self.cover, self.job)
+        _, restored = open_case(target)
+        self.assertEqual(restored.local_tension, self.job.local_tension)
+        self.assertEqual(restored.preview(), self.job.preview())
+
+        raw = json.loads(target.read_text())
+        self.assertEqual(raw["version"], 2)
+        raw["version"] = 1
+        raw["settings"].pop("local_tension")
+        legacy = self.path / "legacy.json"
+        legacy.write_text(json.dumps(raw))
+        _, old = open_case(legacy)
+        self.assertIsNone(old.local_tension)
+
     def test_intake_partitions_readings_and_retains_quoted_leaf(self):
         survey = self.surveys[0]
         data = csv_text(survey, "readings")

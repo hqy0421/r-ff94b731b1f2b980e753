@@ -9,7 +9,7 @@ import re
 from tempfile import NamedTemporaryFile
 
 from bookmend.case.job import GuardChoice, Job
-from bookmend.case.survey import Loss, Material, Reading, RESERVE_UM, Survey
+from bookmend.case.survey import LocalTension, Loss, Material, Reading, RESERVE_UM, Survey
 
 
 MAX_CASE_BYTES = 740_000
@@ -141,8 +141,8 @@ def _mapping(raw, candidate):
 
 def _unpack(raw):
     object_value(raw, ("format", "version", "notes", "source", "working", "stock", "guards", "settings"), "Case")
-    if raw["format"] != "bookmend-case" or type(raw["version"]) is not int or raw["version"] != 1:
-        raise ValueError("This file is not a BookMend v1 case.")
+    if raw["format"] != "bookmend-case" or type(raw["version"]) is not int or raw["version"] not in (1, 2):
+        raise ValueError("This file is not a supported BookMend case.")
     notes = read_notes(raw["notes"])
     source = survey_from(raw["source"])
     working = survey_from(raw["working"])
@@ -156,13 +156,29 @@ def _unpack(raw):
     job = Job(source, _catalog(raw["stock"]))
     job.survey = working
     job.guards = _mapping(raw["guards"], job)
-    controls = object_value(raw["settings"], ("lining", "tension", "reversible"), "Case settings")
+    settings_keys = {"lining", "tension", "reversible"}
+    controls = raw["settings"]
+    if not isinstance(controls, dict) or not settings_keys.issubset(controls):
+        raise ValueError("Case settings fields do not match the case format.")
+    if set(controls) - settings_keys - {"local_tension"}:
+        raise ValueError("Case settings fields do not match the case format.")
     if type(controls["reversible"]) is not bool:
         raise ValueError("Case reversible setting must be yes or no.")
     if controls["tension"] not in tuple(RESERVE_UM):
         raise ValueError("Case tension setting is unknown.")
     stock = token(controls["lining"], STOCK_ID, "Lining")
     job.configure(stock, controls["tension"], controls["reversible"])
+    local = controls.get("local_tension")
+    if raw["version"] == 2:
+        if local is not None:
+            object_value(local, ("end", "tension"), "Local tension zone")
+            zone = LocalTension(integer(local["end"], 1, source.height, "Local zone end"), local["tension"])
+            zone.validate(source.height)
+            if RESERVE_UM[zone.tension] <= RESERVE_UM[job.tension]:
+                raise ValueError("Local tension must be stricter than the bench-wide tension.")
+            job.local_tension = zone
+    elif local is not None:
+        raise ValueError("Local tension settings require a version 2 case.")
     job.preview()
     return notes, job
 
@@ -193,12 +209,15 @@ def read_payload(path: Path, limit: int = MAX_CASE_BYTES):
 
 
 def write_case(path: Path, notes: CaseNotes, job: Job):
+    settings = {"lining": job.lining, "tension": job.tension, "reversible": job.reversible}
+    if job.local_tension is not None:
+        settings["local_tension"] = {"end": job.local_tension.end, "tension": job.local_tension.tension}
     value = {
-        "format": "bookmend-case", "version": 1, "notes": asdict(notes),
+        "format": "bookmend-case", "version": 2, "notes": asdict(notes),
         "source": asdict(job.original), "working": asdict(job.survey),
         "stock": [asdict(item) for item in job.catalog.values()],
         "guards": {key: asdict(choice) for key, choice in job.guards.items()},
-        "settings": {"lining": job.lining, "tension": job.tension, "reversible": job.reversible},
+        "settings": settings,
     }
     body = json.dumps(value, ensure_ascii=False, indent=2) + "\n"
     if len(body.encode("utf-8")) > MAX_CASE_BYTES:

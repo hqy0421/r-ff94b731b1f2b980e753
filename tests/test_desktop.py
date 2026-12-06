@@ -57,3 +57,46 @@ class DesktopTests(unittest.TestCase):
         self.assertEqual(window.fit.survey.readings[0].before_um, 700)
         self.assertEqual(window.fit.survey.readings[0].trial_um, 240)
         self.assertIn("blocked", window.result.get())
+
+    def test_local_head_tension_only_reaches_into_stepping_guard(self):
+        window = self.window
+        window.local_end.set("65")
+        window.local_tension.set("firm")
+        window.local_picker.event_generate("<<ComboboxSelected>>")
+        window._apply_local()
+        self.root.update()
+        self.assertEqual(window.job.local_tension.end, 65)
+        self.assertEqual(self.band_at(50).reserve_um, 250)
+        # G19 stays outside the zone and the boundary band keeps the normal reserve.
+        self.assertEqual(self.band_at(80).reserve_um, 200)
+        self.assertIn("local firm to 65 mm", window.detail.get())
+        self.assertTrue(window.export_button.instate(["!disabled"]))
+
+        # Boundary-only guard stays on the original requirement when the zone ends at its tip.
+        window._clear_local()
+        window.local_end.set("74")
+        window._apply_local()
+        g06 = window.parts.item("G06", "values")[-1]
+        self.assertIn("accepted", g06)
+        self.assertNotIn("not strong enough", g06)
+
+    def test_weak_paper_and_missing_room_are_named_separately_in_the_bench(self):
+        window = self.window
+        window.local_end.set("65")
+        window.local_tension.set("firm")
+        window._apply_local()
+
+        window.stock_picker.set("silk")
+        window.guard_button.invoke()
+        self.assertIn("Paper too weak", window.notice.get())
+        self.assertIn("G06", window.notice.get())
+        self.assertTrue(window.export_button.instate(["disabled"]))
+
+        window.stock_picker.set("strong")
+        window.guard_button.invoke()
+        self.assertIn("No room left after stacking", window.notice.get())
+        self.assertIn("Paper too weak for the tension it meets: none", window.notice.get())
+        self.assertTrue(window.export_button.instate(["disabled"]))
+
+    def band_at(self, mm):
+        return next(band for band in self.window.fit.bands if band.start <= mm < band.end)

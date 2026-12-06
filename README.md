@@ -15,6 +15,14 @@ With Python 3.11+ and Tk 8.6, run `python -m bookmend` from the repository. The 
 
 Spine positions run from the head to the tail in millimetres. A guard extends by the chosen lap at both ends of its measured loss and adds one lap to the missing edge depth. The bench requires a 3 mm minimum lap and a blank fully on the spine. It checks stock dimensions, grain direction, reversible rating and tension. A dry-fit band accumulates the material gauges wherever accepted blanks overlap. It passes when trial clearance covers that stack plus the tension reserve. Both the material ratings and the sizing rules are synthetic workshop rules.
 
+## Local head tension
+
+When a re-lined volume is slack through its middle, the head section can be checked against a stricter tension without raising the requirement for the whole spine. Open **Head local tension**, enter the zone end in millimetres and choose a tension above the bench-wide one, then **Apply zone**.
+
+- The local reserve applies only to a guard that actually steps into the zone (`guard.start < zone end < guard.end`). A guard whose end merely meets the boundary keeps the original bench tension, as does the full-length lining and every guard tail-side of the boundary.
+- Two different failures stay separate in the trial area. A guard whose paper rating is below the tension it meets is listed as *the paper itself is not strong enough*; a guard that passes its rating but whose stacked gauges exhaust the trial clearance is reported as *no room left after stacking*, with the band and margin.
+- Formal cutting export stays locked until the actual repair plan satisfies both the material ratings and every band clearance. The SVG sheet records the bench tension plus any local head zone, and saved cases carry the zone in version 2 while version 1 cases still open without one.
+
 ## Public tests
 
 ```bash

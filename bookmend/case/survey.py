@@ -10,6 +10,28 @@ SAMPLES = Path(__file__).resolve().parents[2] / "samples"
 
 
 @dataclass(frozen=True)
+class LocalTension:
+    """A head-side spine interval checked against a tension above the bench default."""
+
+    end: int
+    tension: str
+
+    def validate(self, height: int) -> None:
+        if not 1 <= self.end <= height:
+            raise ValueError("Local tension zone must be a nonempty interval inside the spine.")
+        if self.tension not in RESERVE_UM:
+            raise ValueError("Local tension setting is unknown.")
+        if RESERVE_UM[self.tension] <= RESERVE_UM["normal"]:
+            raise ValueError("Local tension must be stricter than the normal bench check.")
+
+    def reaches(self, start: int, end: int) -> bool:
+        # A blank is locally checked when it has any length strictly inside the zone.
+        # A blank whose end merely meets the zone boundary keeps the original requirement,
+        # as does a blank lying entirely tail-side of the boundary.
+        return start < self.end and end > start and end != self.end
+
+
+@dataclass(frozen=True)
 class Loss:
     key: str
     leaf: str

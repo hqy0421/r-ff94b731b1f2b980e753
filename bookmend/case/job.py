@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass, replace
 
-from bookmend.casework import RESERVE_UM, Loss, Material, Survey
+from bookmend.casework import RESERVE_UM, LocalTension, Loss, Material, Survey
 from bookmend.cutting import cut_guard, cut_lining
 from bookmend.fitting import Fit, compare
 
@@ -22,6 +22,7 @@ class Job:
         self.lining = "tissue"
         self.tension = "normal"
         self.reversible = True
+        self.local_tension: LocalTension | None = None
 
     def configure(self, lining: str, tension: str, reversible: bool) -> None:
         if lining not in self.catalog or tension not in RESERVE_UM:
@@ -29,6 +30,19 @@ class Job:
         self.lining = lining
         self.tension = tension
         self.reversible = reversible
+        if self.local_tension is not None and RESERVE_UM[self.local_tension.tension] <= RESERVE_UM[tension]:
+            # The local head check only makes sense while it stays stricter than the bench default.
+            self.local_tension = None
+
+    def set_local_tension(self, end: int | None, tension: str | None) -> None:
+        if end is None or tension is None:
+            self.local_tension = None
+            return
+        zone = LocalTension(end, tension)
+        zone.validate(self.survey.height)
+        if RESERVE_UM[zone.tension] <= RESERVE_UM[self.tension]:
+            raise ValueError("Local tension must be stricter than the bench-wide tension.")
+        self.local_tension = zone
 
     def change_guard(self, key: str, start: int, end: int, depth: int, stock: str, lap: int) -> None:
         if key not in self.guards or stock not in self.catalog:
@@ -59,8 +73,11 @@ class Job:
             ))
         for loss in self.survey.losses:
             choice = self.guards[loss.key]
+            part_start, part_end = loss.start - choice.lap, loss.end + choice.lap
+            local = self.local_tension is not None and self.local_tension.reaches(part_start, part_end)
             parts.append(cut_guard(
                 self.survey, loss, self.catalog[choice.stock], choice.lap,
-                self.tension, self.reversible,
+                self.local_tension.tension if local else self.tension, self.reversible,
+                "local head" if local else "selected",
             ))
-        return compare(self.survey, tuple(parts), self.tension)
+        return compare(self.survey, tuple(parts), self.tension, self.local_tension)

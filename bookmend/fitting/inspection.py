@@ -17,6 +17,8 @@ class PartUse:
     shortage_mm: int
     least_slack: int | None
     issues: tuple[str, ...]
+    tension: str = "normal"
+    local: bool = False
 
 
 @dataclass(frozen=True)
@@ -25,22 +27,32 @@ class Inspection:
     tight_intervals: tuple
     width_mm: int
     ready: bool
+    local_tension: object | None = None
 
     def from_stock(self, stock: str):
         return tuple(item for item in self.used if not stock or item.stock == stock)
 
 
 def review_fit(fit: Fit):
+    zone = fit.local_tension
     uses = []
     for part in fit.parts:
         bands = [band for band in fit.bands if part.key in band.part_keys]
+        is_local = (
+            zone is not None and part.role == "guard"
+            and zone.reaches(part.start, part.end)
+        )
         uses.append(PartUse(
             part.key, part.role, part.material.key, part.material.gauge_um, part.length,
             part.width, sum(band.end - band.start for band in bands if len(band.part_keys) > 1),
             sum(band.end - band.start for band in bands if band.slack < 0),
             min((band.slack for band in bands), default=None), part.problems,
+            zone.tension if is_local else fit.tension, is_local,
         ))
-    return Inspection(tuple(uses), tuple(band for band in fit.bands if band.slack < 0), fit.survey.height, fit.ready)
+    return Inspection(
+        tuple(uses), tuple(band for band in fit.bands if band.slack < 0),
+        fit.survey.height, fit.ready, fit.local_tension,
+    )
 
 
 def materials_summary(result: Inspection):

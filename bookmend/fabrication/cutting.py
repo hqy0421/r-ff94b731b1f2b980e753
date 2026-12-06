@@ -20,14 +20,16 @@ class Part:
         return self.end - self.start
 
 
-def _blank(key, role, start, end, width, material, tension, reversible, problems=()):
+def _blank(key, role, start, end, width, material, tension, reversible, tension_scope, problems=()):
     issues = list(problems)
     if material.role != role:
         issues.append("Stock is rated for a different kind of blank.")
     if material.grain != "length":
         issues.append("Stock grain must run along the spine.")
     if RESERVE_UM[material.rating] < RESERVE_UM[tension]:
-        issues.append("Stock rating is below the selected tension.")
+        issues.append(
+            f"Stock rating is below the {tension_scope} tension: the paper itself is not strong enough."
+        )
     if reversible and not material.reversible:
         issues.append("Stock cannot be released by the bench's reversible method.")
     if end - start > material.long_mm or width > material.cross_mm:
@@ -37,6 +39,7 @@ def _blank(key, role, start, end, width, material, tension, reversible, problems
 
 def cut_guard(
     survey: Survey, loss: Loss, material: Material, lap: int, tension: str, reversible: bool,
+    tension_scope: str = "selected",
 ) -> Part:
     start, end = loss.start - lap, loss.end + lap
     problems = []
@@ -46,11 +49,12 @@ def cut_guard(
         problems.append("Full end laps do not fit between head and tail.")
     return _blank(
         loss.key, "guard", start, end, loss.depth + lap,
-        material, tension, reversible, problems,
+        material, tension, reversible, tension_scope, problems,
     )
 
 
 def cut_lining(survey: Survey, material: Material, tension: str, reversible: bool) -> Part:
     return _blank(
         "lining", "lining", 0, survey.height, survey.saddle, material, tension, reversible,
+        "bench-wide",
     )

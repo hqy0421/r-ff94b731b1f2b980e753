@@ -36,11 +36,20 @@ def _document(title, body, locale="en"):
 def inspection_report(survey, review, accession, conservator):
     header = f"<p>{escape(survey.name)} · {escape(accession)} · {escape(conservator)}</p>"
     state = "<p>Original bench state: " + ("ready to cut" if review.ready else "trial blocked") + ".</p>"
+    zone = getattr(review, "local_tension", None)
+    if zone is not None:
+        state += (
+            f"<p>Local head tension: {escape(zone.tension)} over 0–{zone.end} mm, applied only to guards "
+            "that step into the zone; guards ending on the boundary keep the bench-wide requirement.</p>"
+        )
     parts = _table(
-        ("Part", "Stock", "Length × width mm", "Layers overlap mm", "Tight length mm", "Least clearance µm", "Cut notes"),
+        ("Part", "Stock", "Length × width mm", "Layers overlap mm", "Tight length mm", "Least clearance µm",
+         "Tension", "Cut notes"),
         [
             (row.key, row.stock, f"{row.length} × {row.width}", row.overlap_mm, row.shortage_mm,
-             row.least_slack if row.least_slack is not None else "—", "; ".join(row.issues) or "Accepted")
+             row.least_slack if row.least_slack is not None else "—",
+             row.tension + (" (local head)" if row.local else ""),
+             "; ".join(row.issues) or "Accepted")
             for row in review.used
         ],
     )

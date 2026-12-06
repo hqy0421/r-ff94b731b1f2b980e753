@@ -23,8 +23,8 @@ class InspectionPane(Pane):
         self.tight.trace_add("write", lambda *_: self.paint_parts())
         self.button(control, "Save fit report", self.save, "Export.TButton")
         self.parts = self.tree(self.surface, (
-            ("Part", 65), ("Stock", 90), ("Width × length mm", 105), ("Overlap mm", 85),
-            ("Tight mm", 75), ("Min margin µm", 95), ("Material check", 150),
+            ("Part", 60), ("Stock", 80), ("Width × length mm", 100), ("Overlap mm", 75),
+            ("Tight mm", 65), ("Min margin µm", 85), ("Tension", 90), ("Material check", 160),
         ), 6)
         self.parts.bind("<<TreeviewSelect>>", lambda event: self.part_focus())
         ttk.Label(self.surface, text="All currently planned material", style="Field.TLabel").pack(anchor="w")
@@ -53,7 +53,9 @@ class InspectionPane(Pane):
             values = [row for row in values if row.shortage_mm or row.issues]
         self.paint_rows(self.parts, [
             (row.key, (row.key, row.stock, f"{row.width} × {row.length}", row.overlap_mm, row.shortage_mm,
-                       row.least_slack if row.least_slack is not None else "—", "; ".join(row.issues) or "Accepted"))
+                       row.least_slack if row.least_slack is not None else "—",
+                       row.tension + (" (local head)" if row.local else ""),
+                       "; ".join(row.issues) or "Accepted"))
             for row in values
         ])
 
